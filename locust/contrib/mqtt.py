@@ -474,20 +474,26 @@ class MqttClient(mqtt.Client):
         set up & fire Locust events.
         """
         start_time = time.time()
-        subscribe_topic = topic if isinstance(topic, str) else topic[0][0]
+        if isinstance(topic, str):
+            subscribe_topic, subscribe_qos = topic, options or qos
+        else:
+            # a (topic, qos) tuple, or a list of them: name the request after the first
+            subscribe_topic, subscribe_qos = topic[0] if isinstance(topic, list) else topic
+        if isinstance(subscribe_qos, mqtt.SubscribeOptions):
+            subscribe_qos = subscribe_qos.QoS
 
         result, mid = super().subscribe(topic, qos, options, properties)  # type: ignore[arg-type]
 
         if result != mqtt.MQTT_ERR_SUCCESS:
             self.environment.events.request.fire(
                 request_type=REQUEST_TYPE,
-                name=self._generate_event_name("subscribe", qos, subscribe_topic),
+                name=self._generate_event_name("subscribe", subscribe_qos, subscribe_topic),
                 response_time=0,
                 response_length=0,
                 exception=result,
                 context={
                     "client_id": self.client_id,
-                    "qos": qos,
+                    "qos": subscribe_qos,
                     "topic": subscribe_topic,
                     "start_time": start_time,
                 },
@@ -496,19 +502,19 @@ class MqttClient(mqtt.Client):
             # QoS 0 subscriptions do not have a mid, so we'll just fire a success event immediately
             self.environment.events.request.fire(
                 request_type=REQUEST_TYPE,
-                name=self._generate_event_name("subscribe", qos, subscribe_topic),
+                name=self._generate_event_name("subscribe", subscribe_qos, subscribe_topic),
                 response_time=(time.time() - start_time) * 1000,
                 response_length=0,
                 exception=None,
                 context={
                     "client_id": self.client_id,
-                    "qos": qos,
+                    "qos": subscribe_qos,
                     "topic": subscribe_topic,
                     "start_time": start_time,
                 },
             )
         else:
-            self._subscribe_requests[mid] = (qos, subscribe_topic, start_time)
+            self._subscribe_requests[mid] = (subscribe_qos, subscribe_topic, start_time)
 
         return result, mid
 
